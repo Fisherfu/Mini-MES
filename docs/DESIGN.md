@@ -1,0 +1,121 @@
+# Design, version 1
+
+## Goal
+
+Run lots through a route, record everything needed to trace them, and close the quality loop:
+
+    simulated machines -> MES records -> LotWatch finds an alert -> MES holds the lots
+                                               -> a person reviews the evidence -> release
+
+[LotWatch](https://github.com/Fisherfu/LotWatch) is a separate project that monitors lot data with
+statistical process control (SPC) and suggests causes. The MES must also work without it.
+
+**In scope:** master data, work orders, lots, track-in and track-out, data collection, holds,
+rework, scrap, two-way traceability, a machine simulator, a simple web page.
+
+**Out of scope for version 1:** scheduling, ERP links, real equipment protocols (SECS/GEM, OPC UA),
+lot split and merge, logins and roles, electronic signatures. Names in the `actor` field are
+therefore not verified, and the history is not suitable for regulated use.
+
+## Where it fits
+
+Checked on 2026-12-30:
+
+| Project | Licence | Focus |
+|---|---|---|
+| [OpenMES](https://github.com/Mes-Open/OpenMes) | AGPL-3.0 | Small factories; planning, tablets, OEE, machine links |
+| [MES AI](https://github.com/point85/mes-ai) | None detected by GitHub | FastAPI and React framework to customise per site |
+| [SimpleMES](https://github.com/simplemes/simplemes-core) | GPL-3.0 | Groovy; last push in 2023 |
+
+These cover far more ground. This project does not compete on breadth. Its focus is the loop from
+a statistical alert to a hold and a documented release, small enough to read in full and testable
+against simulated faults with known causes.
+
+## Lot state machine
+
+`status` says where the lot is in production. Hold is separate, because a running lot can be put on
+hold and must still be able to finish the step it is in.
+
+| Action | Allowed when | Result |
+|---|---|---|
+| Create | Product has a released route, work order has units left | `QUEUED` at the first step |
+| Track in | `QUEUED`, no open hold, machine `UP`, free and qualified for the operation | `RUNNING` |
+| Track out | `RUNNING`, all required values present, defects do not exceed quantity | `QUEUED` at the next step, or `COMPLETED` after the last |
+| Place hold | Any status except `SCRAPPED` | Status unchanged; hold opened |
+| Release: continue | Open hold | Hold closed; the lot can move once no holds are left |
+| Release: rework | Open hold, `QUEUED` or `COMPLETED`, target is a step already passed | Hold closed; `QUEUED` at that step |
+| Release: scrap | Open hold, `QUEUED` or `COMPLETED` | All holds closed; `SCRAPPED`, final |
+
+Rules that follow:
+
+- A lot can have several holds. Releasing one does not release the others.
+- A hold on a running lot never blocks track-out. The lot stops before its next track-in.
+- If track-out leaves zero good units, the lot becomes `SCRAPPED` and its open holds are closed.
+- A value outside its engineering spec places a hold with source `spec`. The track-out is still
+  accepted: refusing it would lose the measurement.
+- Rework repeats every step from the target onwards. Each repeat is a new pass; old data stays.
+- Each rejected unit is counted once, under one defect code.
+- Material lots are recorded at track-in, so a running lot can already be traced.
+- Only a person can release a hold. Actors named `system:...` are refused. The one exception is a
+  lot with no good units left, where the MES closes the holds. Until there are logins this relies
+  on programs using their own actor name, so LotWatch and agents must not get the release call.
+- An automatic hold that a person released is not opened again for the same alert and lot.
+
+## Data
+
+[schema.sql](../src/mini_mes/schema.sql) holds the tables. The main choices:
+
+- **Current state plus an append-only log.** Each action updates the state tables and adds an
+  `event` in one transaction. Rebuilding state from events was rejected as more than this needs.
+- **Database constraints back up the code.** One open step per lot, one lot per machine, and no
+  edits to `event` are enforced in SQL. State rules live in one Python module.
+- **Safe retries.** Clients send a `request_id`; a repeated request is applied once.
+- **Versioned routes.** A route change never affects lots already in production.
+- **SQLite first.** Writes are serialised, which is enough for a simulator and one site. A move to
+  PostgreSQL would need the triggers rewritten.
+
+## LotWatch link
+
+LotWatch reads `LineData`: one row per lot, with **one** machine, **one** material lot and one
+`finished_at`. An MES lot visits many machines. Exporting a whole lot as one row would lose which
+machine ran each step, and the lot would only appear after its last step, too late to hold it.
+
+**Decision: one LotWatch line per operation.** Each finished pass becomes one row, with
+`finished_at` set to its track-out time. The consequences:
+
+| Issue | Handling |
+|---|---|
+| LotWatch needs one row per lot | Export the first pass only; rework passes are not monitored in version 1 |
+| A step can use several material lots | Each operation names one monitored material; genealogy keeps them all |
+| Yield checks need every defect code | Export zero counts explicitly |
+| An alert gains lots over time | Poll it and hold new lots; `(source, source_ref, lot_id)` prevents duplicates |
+| The first run scores old lots | Ignore lots that finished before the link was switched on |
+| Limits need history (60 lots per part by default) | No alerts before that; spec holds still work |
+
+LotWatch raises false alarms: its README reports the measured rates. Holding on every alert would
+stop good lots, so the hold policy is configurable and starts narrow:
+
+| Alert | Default action |
+|---|---|
+| `spc`, lot beyond 3 sigma | Hold that lot |
+| `spc`, other run rules | Show only |
+| `yield` | Hold that lot |
+| `high_risk`, `drift` | Show only |
+
+The number of unnecessary holds will be measured on simulated faults and reported, not assumed.
+
+## Plan
+
+1. Schema, state machine and tests, including the forbidden actions. **Done.**
+2. REST API and simulator.
+3. Web page: work in progress, lot history, holds.
+4. LotWatch adapter and hold policy, then measure faulty lots held, good lots held, and delay.
+
+## Decisions
+
+Agreed on 2026-12-30:
+
+1. **Licence:** Apache-2.0.
+2. **Name:** `mini-mes`.
+3. **Reach of a hold:** only the lots in the alert. Extending it to later lots from the same machine
+   would catch more bad lots and stop more good ones; revisit once step 4 has measured both.
