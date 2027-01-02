@@ -86,6 +86,14 @@ def test_same_seed_same_run(tmp_path):
     assert a.mes._rows("SELECT * FROM event") == b.mes._rows("SELECT * FROM event")
 
 
+def test_stopping_early_leaves_work_in_progress(tmp_path):
+    s = Simulator(tmp_path / "s.sqlite", lots=60)
+    report = s.run(hours=40)
+    assert report["running"] > 0 and report["completed"] > 0
+    assert report["lots"] < 60 and report["finished_at"] <= "2026-01-02T16:00:00+00:00"
+    assert sum(m["lot_id"] is not None for m in s.mes.machines()) == report["running"]
+
+
 def test_command_line_never_overwrites(tmp_path, capsys):
     db = tmp_path / "d.sqlite"
     args = ["simulate", "--db", str(db), "--lots", "25"]

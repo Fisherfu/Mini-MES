@@ -11,7 +11,9 @@ def main(argv: list[str] | None = None) -> int:
     sim.add_argument("--db", type=Path, default=Path("var/demo.sqlite"))
     sim.add_argument("--lots", type=int, default=400)
     sim.add_argument("--seed", type=int, default=0)
-    serve = sub.add_parser("serve", help="serve the REST API; docs are at /docs")
+    sim.add_argument("--hours", type=float, help="stop after this much simulated time,"
+                     " leaving lots in progress (default: run until all are finished)")
+    serve = sub.add_parser("serve", help="serve the web page and REST API")
     serve.add_argument("--db", type=Path, default=Path("var/demo.sqlite"))
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8010)
@@ -30,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.db.exists():
         print(f"{args.db} already exists; choose another --db or delete it", file=sys.stderr)
         return 1
-    report = Simulator(args.db, args.lots, args.seed).run()
+    report = Simulator(args.db, args.lots, args.seed).run(args.hours)
     truth = args.db.with_suffix(".truth.json")
     truth.write_text(json.dumps(report.pop("truth"), indent=1), "utf-8")
     print(json.dumps(report))

@@ -22,7 +22,7 @@ mini-mes = "mini_mes.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mini_mes = ["schema.sql"]
+mini_mes = ["schema.sql", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

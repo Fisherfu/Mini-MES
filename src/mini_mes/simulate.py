@@ -81,19 +81,23 @@ class Simulator:
         self._product: dict[str, str] = {}
         self._idle = {m for ms in MACHINES.values() for m in ms}
 
-    def run(self) -> dict:
-        """Run until every lot is finished. Returns counts and the fault truth."""
+    def run(self, hours: float | None = None) -> dict:
+        """Run until every lot is finished, or stop after `hours` and leave work in progress.
+
+        Returns counts and the fault truth.
+        """
+        end = None if hours is None else START + timedelta(hours=hours)
         self._set_up()
         for i in range(self.n):
             self._at(i * RELEASE_EVERY, self._release_lot, i)
-        while self._heap:
+        while self._heap and (end is None or self._heap[0][0] <= end):
             self.now, _, action, args = heapq.heappop(self._heap)
             action(*args)
             self._dispatch()
         lots = self.mes.lots()
         return {"lots": len(lots), "finished_at": self.now.isoformat(),
                 **{s.lower(): sum(x["status"] == s for x in lots)
-                   for s in ("COMPLETED", "SCRAPPED")},
+                   for s in ("QUEUED", "RUNNING", "COMPLETED", "SCRAPPED")},
                 "truth": self.truth}
 
     def _at(self, hours: float, action, *args) -> None:

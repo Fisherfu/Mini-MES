@@ -3,8 +3,8 @@
 A small, lot-based manufacturing execution system (MES) that closes the quality loop: a process
 alert puts the affected lots on hold, and a person decides what happens to them.
 
-**Status: early development.** The lot state machine, REST API and simulator work. There is no web
-page or LotWatch link yet, so today only out-of-spec values and people place holds. See the plan in
+**Status: early development.** The lot state machine, REST API, simulator and web page work. There is
+no LotWatch link yet, so today only out-of-spec values and people place holds. See the plan in
 [docs/DESIGN.md](docs/DESIGN.md).
 
 All data in this project is synthetic. There are no logins, so it is not fit to run a real line.
@@ -13,9 +13,12 @@ All data in this project is synthetic. There are no logins, so it is not fit to 
 
 ```bash
 pip install -e .
-mini-mes simulate    # runs 400 lots through a fictional line into var/demo.sqlite
-mini-mes serve       # REST API on http://127.0.0.1:8010, interactive docs at /docs
+mini-mes simulate --hours 200    # a fictional line, stopped with lots in progress
+mini-mes serve                   # http://127.0.0.1:8010, interactive API docs at /docs
 ```
+
+The web page shows work in progress, open holds and the history of each lot. People place and
+release holds there. Leave out `--hours` to run all 400 lots to the end.
 
 ## Use it as a library
 

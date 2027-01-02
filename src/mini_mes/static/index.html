@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-mes</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="#">mini-mes</a>
+  <form id="find"><label>Find lot <input id="find-id" autocomplete="off" placeholder="L00001"></label>
+    <button>Open</button></form>
+  <label>Your name <input id="actor" autocomplete="name" placeholder="needed for holds"></label>
+</header>
+<p id="offline" role="alert" hidden></p>
+<main id="main"><p>Loading…</p></main>
+<dialog id="dialog"><form id="dialog-form"></form></dialog>
+</body>
+</html>

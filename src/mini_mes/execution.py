@@ -441,6 +441,11 @@ class MES:
             "SELECT m.machine_id, m.status, s.lot_id FROM machine m LEFT JOIN lot_step s"
             " ON s.machine_id = m.machine_id AND s.ended_at IS NULL ORDER BY m.machine_id")
 
+    def operations(self) -> list[str]:
+        """Every operation on a route, in route order."""
+        return [r["operation"] for r in self._rows(
+            "SELECT operation FROM route_step GROUP BY operation ORDER BY MIN(seq), operation")]
+
     def open_holds(self) -> list[dict]:
         return self._rows("SELECT * FROM hold WHERE released_at IS NULL ORDER BY hold_id")
 

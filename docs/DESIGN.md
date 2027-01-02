@@ -117,7 +117,7 @@ The number of unnecessary holds will be measured on simulated faults and reporte
 
 1. Schema, state machine and tests, including the forbidden actions. **Done.**
 2. REST API and simulator. **Done.**
-3. Web page: work in progress, lot history, holds.
+3. Web page: work in progress, lot history, holds. **Done.** Track-in and track-out are API only.
 4. LotWatch adapter and hold policy, then measure faulty lots held, good lots held, and delay.
 
 ## Decisions

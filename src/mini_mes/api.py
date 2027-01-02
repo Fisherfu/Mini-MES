@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .execution import MES, Item, NotFound, Rejected, Step
@@ -16,6 +17,9 @@ Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")]  # safe inside a 
 Qty = Annotated[int, Field(gt=0, le=10**9)]
 Units = Annotated[int, Field(ge=0, le=10**9)]
 RowId = Annotated[int, Field(ge=1, le=2**62)]
+
+
+STATIC = Path(__file__).parent / "static"
 
 
 class Body(BaseModel):
@@ -117,6 +121,15 @@ def create_app(db_path: str | Path) -> FastAPI:
     def rejected(_: Request, exc: Rejected):
         return JSONResponse({"detail": str(exc)}, 409)
 
+    # Web page
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(STATIC / "index.html", headers={
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'"})
+
     # Master data
 
     @app.post("/api/products", status_code=201)
@@ -182,6 +195,10 @@ def create_app(db_path: str | Path) -> FastAPI:
     def lot(lot_id: str) -> dict:
         return {**mes.lot(lot_id), "holds": mes.holds(lot_id), "trace": mes.trace_back(lot_id),
                 "history": mes.history(lot_id)}
+
+    @app.get("/api/operations")
+    def operations() -> list[str]:
+        return mes.operations()
 
     @app.get("/api/holds")
     def open_holds() -> list[dict]:

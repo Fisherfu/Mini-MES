@@ -47,6 +47,16 @@ def test_hold_and_rework_over_http(api):
     assert api.get("/api/material-lots/R1").json()["lots"] == ["L1"]
 
 
+def test_web_page(api):
+    page = api.get("/")
+    assert page.status_code == 200 and "default-src 'self'" in page.headers[
+        "content-security-policy"]
+    for name in ("app.js", "style.css"):
+        assert f"/static/{name}" in page.text
+        assert api.get(f"/static/{name}").status_code == 200
+    assert api.get("/api/operations").json() == ["COAT"]
+
+
 def test_lot_list(api):
     post(api, "lots/L1/holds", reason="check")
     (lot,) = api.get("/api/lots", params={"status": "QUEUED"}).json()
