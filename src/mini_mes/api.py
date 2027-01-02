@@ -3,6 +3,9 @@
 There are no logins: `actor` is whatever the client sends. Serve it on a trusted network only.
 """
 
+import logging
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -19,6 +22,7 @@ Units = Annotated[int, Field(ge=0, le=10**9)]
 RowId = Annotated[int, Field(ge=1, le=2**62)]
 
 
+log = logging.getLogger("mini_mes")
 STATIC = Path(__file__).parent / "static"
 
 
@@ -52,8 +56,9 @@ class MachineIn(Body):
     operations: list[Id]
 
 
-class MachineStatusIn(Body):
+class MachineStatusIn(Action):
     status: Literal["UP", "DOWN"]
+    reason: str = ""
 
 
 class ItemIn(BaseModel):
@@ -92,6 +97,10 @@ class TrackIn(Action):
     materials: list[Id] = []
 
 
+class CancelIn(Action):
+    reason: str
+
+
 class TrackOut(Action):
     values: dict[str, float] = {}
     defects: dict[str, Units] = {}
@@ -109,8 +118,13 @@ class ReleaseIn(Action):
     rework_seq: RowId | None = None
 
 
-def create_app(db_path: str | Path) -> FastAPI:
+def create_app(db_path: str | Path,
+               monitor: Callable[[MES], Callable[[], object]] | None = None) -> FastAPI:
+    """`monitor` gets the MES and returns a function to call after each track-out, such as
+    `LotWatchLink.sync`. The track-out is answered after it ends, so a hold is in place before
+    the client can start the next step."""
     mes = MES(db_path)
+    check, lock = monitor and monitor(mes), threading.Lock()
     app = FastAPI(title="mini-mes")
 
     @app.exception_handler(NotFound)
@@ -156,7 +170,7 @@ def create_app(db_path: str | Path) -> FastAPI:
 
     @app.post("/api/machines/{machine_id}/status")
     def set_machine_status(machine_id: str, b: MachineStatusIn) -> None:
-        mes.set_machine_status(machine_id, b.status, actor=b.actor)
+        mes.set_machine_status(machine_id, **b.model_dump())
 
     # Execution
 
@@ -174,7 +188,19 @@ def create_app(db_path: str | Path) -> FastAPI:
 
     @app.post("/api/lots/{lot_id}/track-out")
     def track_out(lot_id: str, b: TrackOut) -> dict:
-        return mes.track_out(lot_id, **b.model_dump())
+        lot = mes.track_out(lot_id, **b.model_dump())
+        if check is None:
+            return lot
+        try:
+            with lock:
+                check()
+        except Exception:  # the track-out itself is done and must not look failed
+            log.exception("monitoring failed after %s was tracked out", lot_id)
+        return mes.lot(lot_id)
+
+    @app.post("/api/lots/{lot_id}/cancel-track-in")
+    def cancel_track_in(lot_id: str, b: CancelIn) -> dict:
+        return mes.cancel_track_in(lot_id, **b.model_dump())
 
     @app.post("/api/lots/{lot_id}/holds")
     def place_hold(lot_id: str, b: HoldIn) -> dict:

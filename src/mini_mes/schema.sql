@@ -104,6 +104,7 @@ CREATE TABLE event (
   request_id TEXT UNIQUE                  -- a retried request is applied once
 );
 CREATE INDEX event_by_lot ON event (lot_id, event_id);
+CREATE INDEX event_machine_status ON event (event_id) WHERE type = 'SET_MACHINE_STATUS';
 CREATE TRIGGER event_no_update BEFORE UPDATE ON event
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER event_no_delete BEFORE DELETE ON event

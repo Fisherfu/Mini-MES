@@ -5,14 +5,15 @@ alert puts the affected lots on hold, and a person decides what happens to them.
 
 ```mermaid
 flowchart LR
-  M[Machines, simulated] -->|track-in, values, track-out| MES[mini-mes]
+  M[Machines, simulated] <-->|SECS/GEM| EAP[EAP]
+  EAP <-->|REST: track-in, values, alarms| MES[mini-mes]
   MES -->|finished passes| LW[LotWatch: SPC]
   LW -->|alert: hold the lot, suggest a cause| MES
-  P[Person] -->|continue, rework or scrap| MES
+  P[Person] -->|release holds, return machines| MES
 ```
 
-**Status: early development.** The lot state machine, REST API, simulator, web page and the link to
-[LotWatch](https://github.com/Fisherfu/LotWatch) work. Design and limits are in
+**Status: early development.** The lot state machine, REST API, simulator, web page, the link to
+[LotWatch](https://github.com/Fisherfu/LotWatch) and the EAP work. Design and limits are in
 [docs/DESIGN.md](docs/DESIGN.md).
 
 All data in this project is synthetic. There are no logins, so it is not fit to run a real line.
@@ -40,10 +41,27 @@ Over 30 runs, with LotWatch checking after each track-out:
 Expect less on real data. Full reports are in [docs/results](docs/results); repeat them with
 `mini-mes evaluate` and `mini-mes evaluate --every 1`.
 
-## Try it
+## Live demo
 
 ```bash
-pip install -e ".[lotwatch]"
+pip install -e ".[lotwatch,eap]"
+mini-mes demo      # http://127.0.0.1:8010
+```
+
+Six simulated machines run 40 lots over SECS/GEM, at 2 seconds per simulated hour. COAT-2 coats too
+thick, so its lots end up on hold, and MOLD-3 breaks down after three lots. Release the holds and
+return the machine to service in the browser.
+
+![Lots on hold and a machine down during the demo](docs/images/live.png)
+
+The equipment automation program (EAP) is a separate process that only uses the REST API. It saves
+each machine report before acknowledging it, so restarts of the EAP or the MES lose nothing and
+count nothing twice. The automated end-to-end test restarts both. It covers a small part of
+SECS/GEM and does **not** claim GEM compliance.
+
+## Try the parts
+
+```bash
 mini-mes simulate --hours 200 --lotwatch    # a fictional line, stopped with lots in progress
 mini-mes serve                              # http://127.0.0.1:8010, interactive API docs at /docs
 ```

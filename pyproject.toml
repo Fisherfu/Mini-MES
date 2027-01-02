@@ -15,8 +15,9 @@ dependencies = ["fastapi>=0.110", "uvicorn>=0.29"]
 [project.optional-dependencies]
 # Not on PyPI; pinned to a commit so that results can be repeated.
 lotwatch = ["lotwatch @ git+https://github.com/Fisherfu/LotWatch@0ef28eb462b9753590a1dc1975be506ad618cc87"]
+eap = ["secsgem==0.3.0"]  # SECS/GEM; LGPL-2.1-or-later
 plots = ["matplotlib>=3.8"]  # scripts/figures.py
-dev = ["mini-mes[lotwatch]", "pytest>=8", "ruff>=0.5", "httpx>=0.27"]
+dev = ["mini-mes[lotwatch,eap]", "pytest>=8", "ruff>=0.5", "httpx>=0.27"]
 
 [project.scripts]
 mini-mes = "mini_mes.cli:main"
@@ -25,7 +26,7 @@ mini-mes = "mini_mes.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mini_mes = ["schema.sql", "static/*"]
+mini_mes = ["schema.sql", "static/*", "demo_eap.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

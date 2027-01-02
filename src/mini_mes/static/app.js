@@ -59,20 +59,25 @@ async function overview() {
     el("p", { className: "muted" }, `${title}: ${lots.length}`),
     el("ul", {}, lots.slice(0, 20).map(lotRow)),
     lots.length > 20 ? el("p", { className: "muted" }, `and ${lots.length - 20} more`) : null];
-  const down = machines.filter((m) => m.status === "DOWN").map((m) => m.machine_id);
+  const down = machines.filter((m) => m.status === "DOWN");
 
   return [
     el("h1", {}, "Work in progress"),
-    down.length ? el("p", { className: "error" }, "Machines down: " + down.join(", ")) : null,
     operations.length ? el("div", { className: "board" }, operations.map((op) =>
       el("section", { className: "card" }, el("h3", {}, op),
         group("Running", running.filter((l) => l.operation === op)),
         group("Waiting", queued.filter((l) => l.operation === op)))))
       : el("p", { className: "muted" }, "No routes yet. Add master data through the API."),
+    down.length ? el("h2", {}, `Machines down (${down.length})`) : null,
+    down.length ? table(["Machine", "Since (UTC)", "By", "Reason", ""], down.map((m) => [
+      m.machine_id, time(m.changed_at), m.changed_by, detail(m.reason || ""),
+      el("button", { type: "button", id: "up-" + m.machine_id, onclick: () => upDialog(m) },
+        "Return to service")])) : null,
     el("h2", {}, `Open holds (${holds.length})`),
     table(["Lot", "Placed (UTC)", "By", "Source", "Reason", ""], holds.map((h) => [
       lotLink(h.lot_id), time(h.placed_at), h.placed_by, h.source, detail(h.reason),
-      el("button", { type: "button", onclick: () => releaseDialog(h) }, "Review")]),
+      el("button", { type: "button", id: "hold-" + h.hold_id, onclick: () => releaseDialog(h) },
+        "Review")]),
     "No lots are on hold."),
   ];
 }
@@ -86,6 +91,7 @@ function describe(event) {
     case "CREATE_LOT": return `${q.qty} units from ${q.work_order_id}`;
     case "TRACK_IN": return `${r.operation} pass ${r.pass_no} on ${q.machine_id}`
       + (q.materials.length ? `, material ${q.materials.join(", ")}` : "");
+    case "CANCEL_TRACK_IN": return `${r.operation} on ${r.machine_id}: ${q.reason}`;
     case "TRACK_OUT": return [`${r.operation} pass ${r.pass_no}: ${r.qty_out} good units`,
       pairs(q.values), Object.keys(q.defects).length ? `defects: ${pairs(q.defects)}` : ""]
       .filter(Boolean).join("; ");
@@ -164,6 +170,15 @@ function holdDialog(lotId) {
   (base) => api(`lots/${encodeURIComponent(lotId)}/holds`, { ...base, reason: reason.value }));
 }
 
+function upDialog(machine) {
+  const reason = el("textarea", { required: true, rows: 3 });
+  openDialog(`Return ${machine.machine_id} to service`, [
+    el("p", {}, machine.reason || "No reason was given."),
+    el("label", {}, "What was done", reason)], "Return to service",
+  (base) => api(`machines/${encodeURIComponent(machine.machine_id)}/status`,
+    { ...base, status: "UP", reason: reason.value }));
+}
+
 async function releaseDialog(hold) {
   let lot;
   try {
@@ -224,7 +239,13 @@ async function render() {
   }
   if (mine !== latest) return;
   $("offline").hidden = true;
+  const key = (node) => node.id || node.getAttribute("href");
+  const focused = $("main").contains(document.activeElement) ? key(document.activeElement) : null;
   $("main").replaceChildren(...content.filter(Boolean));
+  if (focused) { // put keyboard focus back where it was
+    [...$("main").querySelectorAll("a, button")].find((n) => key(n) === focused)
+      ?.focus({ preventScroll: true });
+  }
 }
 
 $("actor").value = localStorage.getItem("actor") || "";
@@ -235,10 +256,9 @@ $("find").onsubmit = (event) => {
   if (id) location.hash = "lot/" + encodeURIComponent(id);
 };
 window.onhashchange = () => { scrollTo(0, 0); render(); };
-// Refresh the overview only, and never under an open dialog, a focused control or selected text.
+// Refresh the overview only, and never under an open dialog or selected text.
 setInterval(() => {
-  const busy = $("dialog").open || $("main").contains(document.activeElement)
-    || String(getSelection());
+  const busy = $("dialog").open || String(getSelection());
   if (!document.hidden && !location.hash.startsWith("#lot/") && !busy) render();
 }, REFRESH_MS);
 render();

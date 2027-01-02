@@ -1,0 +1,55 @@
+# The demo line's machines and message ids. Every id here is made up.
+# The EAP and the simulated machines both read this file.
+
+[events]
+lot_started = 1001
+lot_completed = 1002
+
+# What a lot_completed event reports besides LOT_ID and RUN_ID.
+[variables]
+LOT_ID = 2001
+RUN_ID = 2002
+
+[values]                 # recorded as MES values
+part_weight_g = 2101
+wall_mm = 2102
+mold_temp_c = 2103
+coat_um = 2104
+oven_temp_c = 2105
+
+[defects]                # recorded as MES defect counts
+SHORT_SHOT = 2201
+FLASH = 2202
+SCRATCH = 2203
+
+[alarms.3001]
+text = "Heater fault"
+stop = true              # take the machine down in the MES
+[alarms.3002]
+text = "Filter change due"
+stop = false             # log only
+
+# What each machine reports. `address` defaults to this computer.
+[machines.MOLD-1]
+port = 5101
+values = ["part_weight_g", "wall_mm", "mold_temp_c"]
+defects = ["SHORT_SHOT"]
+[machines.MOLD-2]
+port = 5102
+values = ["part_weight_g", "wall_mm", "mold_temp_c"]
+defects = ["SHORT_SHOT"]
+[machines.MOLD-3]
+port = 5103
+values = ["part_weight_g", "wall_mm", "mold_temp_c"]
+defects = ["SHORT_SHOT"]
+[machines.COAT-1]
+port = 5104
+values = ["coat_um", "oven_temp_c"]
+defects = ["FLASH"]
+[machines.COAT-2]
+port = 5105
+values = ["coat_um", "oven_temp_c"]
+defects = ["FLASH"]
+[machines.TEST-1]
+port = 5106
+defects = ["SCRATCH"]

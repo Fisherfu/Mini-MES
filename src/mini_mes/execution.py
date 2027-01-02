@@ -178,13 +178,20 @@ class MES:
         self._act("ADD_MACHINE", actor, None, None,
                   {"machine_id": machine_id, "operations": operations}, body)
 
-    def set_machine_status(self, machine_id: str, status: str, *, actor: str) -> None:
-        """A machine that goes down mid-step still lets its lot track out."""
+    def set_machine_status(self, machine_id: str, status: str, reason: str = "", *, actor: str,
+                           request_id: str | None = None) -> None:
+        """Programs may take a machine down, but only a person can bring it back up.
+
+        A machine that goes down mid-step still lets its lot track out.
+        """
+        if status == "UP" and actor.startswith(SYSTEM):
+            raise Rejected("only a person can return a machine to service")
+
         def body(tx: _Tx) -> None:
             tx.one("machine", "SELECT 1 FROM machine WHERE machine_id=?", machine_id)
             tx.db.execute("UPDATE machine SET status=? WHERE machine_id=?", (status, machine_id))
-        self._act("SET_MACHINE_STATUS", actor, None, None,
-                  {"machine_id": machine_id, "status": status}, body)
+        self._act("SET_MACHINE_STATUS", actor, request_id, None,
+                  {"machine_id": machine_id, "status": status, "reason": reason}, body)
 
     def release_route(self, product_id: str, steps: Iterable[Step], *, actor: str) -> None:
         """Add the next route version. New work orders use it; existing ones keep theirs."""
@@ -279,6 +286,26 @@ class MES:
             return {"operation": operation, "pass_no": pass_no}
         self._act("TRACK_IN", actor, request_id, lot_id,
                   {"machine_id": machine_id, "materials": materials}, body)
+        return self.lot(lot_id)
+
+    def cancel_track_in(self, lot_id: str, reason: str, *, actor: str,
+                        request_id: str | None = None) -> dict:
+        """Undo a track-in when the machine never started. The event log keeps both actions."""
+        if not reason.strip():
+            raise Rejected("a cancelled track-in needs a reason")
+
+        def body(tx: _Tx) -> dict:
+            lot = tx.lot(lot_id)
+            if lot["status"] != "RUNNING":
+                raise Rejected(f"{lot_id} is {lot['status']}, not RUNNING")
+            step = tx.db.execute("SELECT * FROM lot_step WHERE lot_id=? AND ended_at IS NULL",
+                                 (lot_id,)).fetchone()
+            # The pass never happened, so it must not count as rework or as use of a material.
+            tx.db.execute("DELETE FROM step_material WHERE lot_step_id=?", (step["lot_step_id"],))
+            tx.db.execute("DELETE FROM lot_step WHERE lot_step_id=?", (step["lot_step_id"],))
+            tx.db.execute("UPDATE lot SET status='QUEUED' WHERE lot_id=?", (lot_id,))
+            return {"operation": step["operation"], "machine_id": step["machine_id"]}
+        self._act("CANCEL_TRACK_IN", actor, request_id, lot_id, {"reason": reason}, body)
         return self.lot(lot_id)
 
     def track_out(self, lot_id: str, values: Mapping[str, float] | None = None,
@@ -448,10 +475,19 @@ class MES:
             " WHERE ? IS NULL OR l.status = ? ORDER BY l.lot_id", status, status)
 
     def machines(self) -> list[dict]:
-        """Every machine with the lot it is running, if any."""
-        return self._rows(
-            "SELECT m.machine_id, m.status, s.lot_id FROM machine m LEFT JOIN lot_step s"
-            " ON s.machine_id = m.machine_id AND s.ended_at IS NULL ORDER BY m.machine_id")
+        """Every machine with its operations, the lot it is running and its last status change."""
+        rows = self._rows(
+            "SELECT m.machine_id, m.status, s.lot_id, e.actor AS changed_by, e.at AS changed_at,"
+            " json_extract(e.payload, '$.request.reason') AS reason,"
+            " (SELECT json_group_array(operation) FROM operation_machine o"
+            "   WHERE o.machine_id = m.machine_id) AS operations"
+            " FROM machine m LEFT JOIN lot_step s"
+            "  ON s.machine_id = m.machine_id AND s.ended_at IS NULL"
+            " LEFT JOIN event e ON e.event_id = (SELECT MAX(event_id) FROM event"
+            "  WHERE type='SET_MACHINE_STATUS'"
+            "  AND json_extract(payload, '$.request.machine_id') = m.machine_id)"
+            " ORDER BY m.machine_id")
+        return [{**r, "operations": sorted(json.loads(r["operations"]))} for r in rows]
 
     def operations(self) -> list[str]:
         """Every operation on a route, in route order."""

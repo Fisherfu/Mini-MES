@@ -91,6 +91,11 @@ FORBIDDEN = {
     "unknown material": (None, lambda m: m.track_in("L1", "M1", ["R9"], **A), "R9"),
     "unknown lot": (None, lambda m: m.track_in("L9", "M1", **A), "L9"),
     "track out queued": (None, lambda m: m.track_out("L1", GOOD, **A), "not RUNNING"),
+    "program returns a machine": (None, lambda m: m.set_machine_status(
+        "M1", "UP", actor="system:eap:M1"), "only a person"),
+    "cancel without track-in": (None, lambda m: m.cancel_track_in("L1", "x", **A), "not RUNNING"),
+    "cancel without reason": (lambda m: m.track_in("L1", "M1", **A),
+                              lambda m: m.cancel_track_in("L1", "", **A), "reason"),
     "missing value": (lambda m: m.track_in("L1", "M1", **A),
                       lambda m: m.track_out("L1", **A), "missing"),
     "unknown value": (lambda m: m.track_in("L1", "M1", **A),
@@ -216,6 +221,16 @@ def test_new_route_version_leaves_existing_orders_alone(mes):
     mes.create_lot("N1", "W2", 10, **A)
     assert mes.track_in("N1", "CUT1", **A)["status"] == "RUNNING"
     assert coat(mes)["seq"] == 2
+
+
+def test_cancelled_track_in_leaves_no_trace_but_stays_in_the_history(mes):
+    mes.track_in("L1", "M1", ["R1"], **A)
+    lot = mes.cancel_track_in("L1", "machine refused", **A)
+    assert (lot["status"], lot["seq"]) == ("QUEUED", 1)
+    assert mes.trace_back("L1") == [] and mes.trace_forward("R1") == []
+    assert [e["type"] for e in mes.history("L1")][-2:] == ["TRACK_IN", "CANCEL_TRACK_IN"]
+    coat(mes)  # the machine and the lot are free again, and this is not rework
+    assert [t["pass_no"] for t in mes.trace_back("L1")] == [1]
 
 
 def test_trace_forward(mes):
