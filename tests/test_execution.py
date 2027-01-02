@@ -115,6 +115,8 @@ FORBIDDEN = {
     "hold without reason": (None, lambda m: m.place_hold("L1", " ", **A), "reason"),
     "automatic hold without ref": (None, lambda m: m.place_hold(
         "L1", "x", source="lotwatch", actor="system:lotwatch"), "source_ref"),
+    "equipment hold without ref": (None, lambda m: m.place_hold(
+        "L1", "x", source="equipment", actor="system:eap:M1"), "source_ref"),
     "forged spec hold": (None, lambda m: m.place_hold("L1", "x", source="spec", **A), "source"),
     "release twice": (lambda m: m.release_hold(hold(m), "CONTINUE", "ok", **A),
                       lambda m: m.release_hold(1, "CONTINUE", "ok", **A), "already released"),

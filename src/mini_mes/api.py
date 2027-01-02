@@ -108,7 +108,7 @@ class TrackOut(Action):
 
 class HoldIn(Action):
     reason: str
-    source: Literal["operator", "lotwatch"] = "operator"
+    source: Literal["operator", "lotwatch", "equipment"] = "operator"
     source_ref: str | None = None
 
 

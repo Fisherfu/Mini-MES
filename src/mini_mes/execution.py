@@ -393,9 +393,9 @@ class MES:
         With a `source_ref` the call is repeatable: the same source, reference and lot never open
         a second hold, even after a person released the first one.
         """
-        if source not in ("operator", "lotwatch"):
+        if source not in ("operator", "lotwatch", "equipment"):
             raise Rejected(f"unknown hold source: {source}")
-        if source == "lotwatch" and not source_ref:
+        if source != "operator" and not source_ref:
             raise Rejected("an automatic hold needs a source_ref")
         if not reason.strip():
             raise Rejected("a hold needs a reason")

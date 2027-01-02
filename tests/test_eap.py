@@ -33,7 +33,7 @@ class DirectMes:
         kind, name, action = path.split("/")
         call = {"track-in": self.mes.track_in, "track-out": self.mes.track_out,
                 "cancel-track-in": self.mes.cancel_track_in,
-                "status": self.mes.set_machine_status}[action]
+                "status": self.mes.set_machine_status, "holds": self.mes.place_hold}[action]
         try:
             call(name, **body)
         except MESError as exc:
@@ -138,14 +138,42 @@ def test_refused_start_is_cancelled(line):
     assert line.mes.mes.history("L1")[-1]["type"] == "CANCEL_TRACK_IN"
 
 
-def test_start_without_an_answer_is_not_cancelled(line):
+def test_start_without_an_answer_is_asked_again_as_the_same_run(line):
     line.tools["M1"].answer = None
     line.step()
     line.step()
-    assert status(line) == "RUNNING" and len(line.tools["M1"].runs) == 1
+    assert status(line) == "RUNNING"
+    assert len(line.tools["M1"].runs) == 2 and len(set(line.tools["M1"].runs)) == 1
     finish(line)  # it had started after all
     line.flush()
     assert status(line) == "COMPLETED"
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_restart_between_track_in_and_start(line, tmp_path, finished):
+    def dies(*args):
+        raise SystemExit
+    line.tools["M1"].start = dies
+    with pytest.raises(SystemExit):
+        line.step()
+    assert status(line) == "RUNNING"
+    again = Eap(line.mes, Outbox(tmp_path / "o.sqlite"))
+    again.tools["M1"] = FakeTool()
+    if finished:  # the command had arrived, and the report came in before the next start
+        run_id = again.outbox.starting()["M1"][1]
+        again.lot_completed("M1", "L1", run_id, {"um": 10.0}, {})
+    again.step()
+    assert [r[0] for r in again.tools["M1"].runs] == ([] if finished else ["L1"])
+    assert again.outbox.starting() == {}
+    assert len(line.mes.mes.trace_back("L1")) == 1
+
+
+def test_cancelled_by_a_person_is_not_started_again(line):
+    line.tools["M1"].answer = None
+    line.step()
+    line.mes.mes.cancel_track_in("L1", "machine is broken", **A)
+    line.step()
+    assert len(line.tools["M1"].runs) == 1 and status(line) == "QUEUED"
 
 
 def test_stop_alarm_takes_the_machine_down_until_a_person_returns_it(line):
@@ -158,6 +186,21 @@ def test_stop_alarm_takes_the_machine_down_until_a_person_returns_it(line):
     line.mes.mes.set_machine_status("M1", "UP", "fixed", **A)
     line.step()
     assert len(line.tools["M1"].runs) == 1
+
+
+def test_interrupted_lot_finishes_its_step_on_hold(line):
+    line.step()
+    lot_id, run_id = line.tools["M1"].runs[0]
+    for _ in range(2):  # the machine may repeat its report
+        line.lot_interrupted("M1", lot_id, run_id, "Heater fault")
+    finish(line)
+    line.flush()
+    (hold,) = line.mes.mes.holds(lot_id)
+    assert (hold["source"], hold["placed_by"]) == ("equipment", "system:eap:M1")
+    assert "M1" in hold["reason"] and "Heater fault" in hold["reason"]
+    lot = line.mes.mes.lot(lot_id)
+    assert lot["status"] == "COMPLETED" and lot["open_holds"] == [hold["hold_id"]]
+    assert line.outbox.count("refused") == 0
 
 
 def test_report_the_mes_refuses_is_kept_and_does_not_block(line):
@@ -233,6 +276,10 @@ def test_secs_gem_end_to_end(tmp_path):
     children = [child("equipment", "--hour", "0.3", "--alarm", "MOLD-1:1"), eap()]
     try:
         wait_for(lambda: done() >= 1, "the first lot", children)
+        wait_for(mes.open_holds, "the interrupted lot", children)
+        (hold,) = mes.open_holds()
+        (first_pass,) = [t for t in mes.trace_back(hold["lot_id"]) if t["operation"] == "MOLD"]
+        assert (hold["source"], first_pass["machine_id"]) == ("equipment", "MOLD-1")
         first = children.pop()
         first.kill()  # the machines finish their lots with nobody listening
         first.wait()
@@ -240,10 +287,13 @@ def test_secs_gem_end_to_end(tmp_path):
         children.append(eap())  # reconnects to the machines while the MES is away
         time.sleep(1)
         server = Server(tmp_path / "m.sqlite", web)
-        wait_for(lambda: done() == 6, "all lots after the restarts", children)
+        wait_for(lambda: done() == 5, "all other lots after the restarts", children)
+        assert mes.lot(hold["lot_id"])["seq"] == 2  # finished molding, then stopped
+        mes.release_hold(hold["hold_id"], "CONTINUE", "inspected", **A)
+        wait_for(lambda: done() == 6, "the released lot", children)
         wait_for(lambda: {m["machine_id"]: m["status"] for m in mes.machines()}["MOLD-1"]
                  == "DOWN", "the alarm", children)
-        assert all(h["source"] == "spec" for h in mes.open_holds())
+        assert mes.open_holds() == []
         for i in range(6):
             assert [(t["operation"], t["pass_no"]) for t in mes.trace_back(f"E{i}")] == [
                 ("MOLD", 1), ("COAT", 1), ("TEST", 1)]

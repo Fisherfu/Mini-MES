@@ -147,16 +147,16 @@ sequenceDiagram
 | The answer from the MES is lost | The same `request_id` is sent again and applied once |
 | The machine connection drops | The machine keeps its report and repeats it until acknowledged |
 | The machine refuses to start | The track-in is cancelled |
-| The machine gives no answer | The lot stays `RUNNING`, because it may have started. A person checks; a later completion still works |
+| The machine gives no answer, or the EAP restarts between track-in and start | The EAP saved the run first, so it sends the start again with the same `RUN_ID`. The machine must recognise a repeated `RUN_ID`; real equipment may not |
+| The machine interrupts a lot | It reports the lot and the reason; the MES puts the lot on hold (source `equipment`). The lot finishes the step, then waits for a person |
 | A stop alarm (S5F1) | The machine goes `DOWN` with the alarm as reason. Clearing the alarm does not bring it back |
 | The MES refuses a report | It is kept in the outbox as refused and logged; later reports go on |
 
-Known gaps: if the EAP dies between track-in and start, the lot stays `RUNNING` until a person
-cancels the track-in through the API. Refused reports can only be seen in the log and the outbox
+Known gaps: refused reports can only be seen in the log and the outbox
 file. HSMS has no encryption or login, so machine and host belong on a closed network.
 
 Message ids are in a configuration file, and all of them are made up. The machines are simulated by
-`mini-mes equipment`, which implements only what the EAP needs: one remote command, one event and
+`mini-mes equipment`, which implements only what the EAP needs: one remote command, two events and
 alarms. Recipe transfer, GEM 300 and GEM compliance are out of scope.
 
 `secsgem` is LGPL-2.1-or-later, so it is an optional dependency and none of its code is copied here.

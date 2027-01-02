@@ -4,11 +4,13 @@
 [events]
 lot_started = 1001
 lot_completed = 1002
+lot_interrupted = 1003    # the MES puts the lot on hold
 
-# What a lot_completed event reports besides LOT_ID and RUN_ID.
+# LOT_ID and RUN_ID come with every event, REASON with lot_interrupted.
 [variables]
 LOT_ID = 2001
 RUN_ID = 2002
+REASON = 2003
 
 [values]                 # recorded as MES values
 part_weight_g = 2101

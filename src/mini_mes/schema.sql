@@ -84,7 +84,7 @@ CREATE INDEX step_material_by_material ON step_material (material_lot_id);
 -- A lot is on hold while it has any hold with released_at IS NULL.
 CREATE TABLE hold (
   hold_id INTEGER PRIMARY KEY, lot_id TEXT NOT NULL REFERENCES lot,
-  source TEXT NOT NULL,                   -- 'operator', 'spec' or 'lotwatch'
+  source TEXT NOT NULL,                   -- 'operator', 'spec', 'lotwatch' or 'equipment'
   source_ref TEXT,                        -- e.g. line and alert id; makes automatic holds repeatable
   reason TEXT NOT NULL, placed_by TEXT NOT NULL, placed_at TEXT NOT NULL,
   released_by TEXT, released_at TEXT, disposition TEXT

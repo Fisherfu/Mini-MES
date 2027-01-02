@@ -44,7 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     eq.add_argument("--shift", action="append", default=[], metavar="MACHINE:VALUE:SPREADS",
                     help="inject a fault, e.g. COAT-2:coat_um:4.5; repeatable")
     eq.add_argument("--alarm", action="append", default=[], metavar="MACHINE:LOTS",
-                    help="raise a heater fault after this many lots; repeatable")
+                    help="raise a heater fault in the middle of this lot, counted from 1;"
+                    " repeatable")
     for child in (eap, eq):
         child.add_argument("--stop-with-stdin", action="store_true", help=argparse.SUPPRESS)
     demo = sub.add_parser("demo", help="web page, LotWatch, EAP and machines together")
@@ -194,7 +195,7 @@ def run_demo(args: argparse.Namespace) -> int:
                  str(args.hour), *(f"--material={m}=R-LIVE" for m in MACHINES["MOLD"])]]
     children = [subprocess.Popen([sys.executable, "-m", "mini_mes.cli", *c, "--stop-with-stdin"],
                                  stdin=subprocess.PIPE) for c in commands]
-    print(f"Open {url} . COAT-2 coats too thick, and MOLD-3 will break down after 3 lots.\n"
+    print(f"Open {url} . COAT-2 coats too thick, and MOLD-3 will break down during its third lot.\n"
           "Release the holds and return the machine to service there. Ctrl+C stops everything.",
           flush=True)
     try:

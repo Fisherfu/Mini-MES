@@ -49,7 +49,7 @@ mini-mes demo      # http://127.0.0.1:8010
 ```
 
 Six simulated machines run 40 lots over SECS/GEM, at 2 seconds per simulated hour. COAT-2 coats too
-thick, so its lots end up on hold, and MOLD-3 breaks down after three lots. Release the holds and
+thick, so its lots end up on hold, and MOLD-3 breaks down during its third lot, which is held too. Release the holds and
 return the machine to service in the browser.
 
 ![Lots on hold and a machine down during the demo](docs/images/live.png)
