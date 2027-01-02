@@ -59,7 +59,7 @@ Rules that follow:
 - Only a person can release a hold. Actors named `system:...` are refused. The one exception is a
   lot with no good units left, where the MES closes the holds. Until there are logins this relies
   on programs using their own actor name, so LotWatch and agents must not get the release call.
-- An automatic hold that a person released is not opened again for the same alert and lot.
+- An automatic hold that a person released is not opened again for the same lot and operation.
 
 ## Data
 
@@ -95,9 +95,9 @@ machine ran each step, and the lot would only appear after its last step, too la
 | Issue | Handling |
 |---|---|
 | LotWatch needs one row per lot | Export the first pass only; rework passes are not monitored in version 1 |
-| A step can use several material lots | Each operation names one monitored material; genealogy keeps them all |
+| A step can use several material lots | One is monitored: the first lot of the first material by name. Genealogy keeps them all |
 | Yield checks need every defect code | Export zero counts explicitly |
-| An alert gains lots over time | Poll it and hold new lots; `(source, source_ref, lot_id)` prevents duplicates |
+| One lot can trigger several alerts, and alerts gain lots over time | One hold per lot and operation, listing every reason; `(source, source_ref, lot_id)` prevents duplicates |
 | The first run scores old lots | Ignore lots that finished before the link was switched on |
 | Limits need history (60 lots per part by default) | No alerts before that; spec holds still work |
 
@@ -111,14 +111,31 @@ stop good lots, so the hold policy is configurable and starts narrow:
 | `yield` | Hold that lot |
 | `high_risk`, `drift` | Show only |
 
-The number of unnecessary holds will be measured on simulated faults and reported, not assumed.
+LotWatch has to run before the next step begins, or the hold only stops the step after that.
+`mini-mes monitor --every MINUTES` polls, so a lot that moves on at once can slip through for one
+step. Checking right after each track-out avoids this; today only the simulator does so.
+
+The hold reason includes the cause LotWatch suggests looking at first. It is an association, not
+proof, and it never changes what happens to the lot.
+
+## Evaluation
+
+`mini-mes evaluate` runs the simulator with LotWatch in the loop and compares holds with the fault
+truth. The unit is the first pass of a lot through an operation. Good passes are counted only once
+LotWatch has limits (after 60 lots per product and operation), because none can be held before.
+The policy above was fixed before the 30 scored runs (seeds 0 to 29); development used seed 1000.
+
+What the numbers do not show: the faults are large (4 spreads), do not overlap and also raise
+defects, so the benchmark is easy. Faults run their full length, because nobody in the simulation
+repairs the machine after an alert.
 
 ## Plan
 
 1. Schema, state machine and tests, including the forbidden actions. **Done.**
 2. REST API and simulator. **Done.**
 3. Web page: work in progress, lot history, holds. **Done.** Track-in and track-out are API only.
-4. LotWatch adapter and hold policy, then measure faulty lots held, good lots held, and delay.
+4. LotWatch link and hold policy, then measure faulty lots held, good lots held, and delay.
+   **Done.**
 
 ## Decisions
 
@@ -127,4 +144,4 @@ Agreed on 2026-12-30:
 1. **Licence:** Apache-2.0.
 2. **Name:** `mini-mes`.
 3. **Reach of a hold:** only the lots in the alert. Extending it to later lots from the same machine
-   would catch more bad lots and stop more good ones; revisit once step 4 has measured both.
+   would catch more bad lots and stop more good ones; revisit if the wider reach is measured.

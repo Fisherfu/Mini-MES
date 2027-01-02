@@ -79,9 +79,11 @@ class MES:
                  durable: bool = True):
         """`clock` must return timezone-aware times. The simulator passes its own.
 
-        `durable=False` is much faster but can lose data in a power cut: simulated data only.
+        `durable=False` is for simulated data only. It is much faster, but it can lose data in a
+        power cut, works in one thread only, and keeps the file open until `close`.
         """
         self.path, self.clock, self.durable = Path(path), clock, durable
+        self._kept: sqlite3.Connection | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='lot'").fetchone():
@@ -89,16 +91,26 @@ class MES:
 
     @contextmanager
     def _connect(self):
+        if self._kept is not None:
+            yield self._kept
+            return
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         if not self.durable:
             db.execute("PRAGMA synchronous = OFF")
             db.execute("PRAGMA journal_mode = MEMORY")
+            self._kept = db
         try:
             yield db
         finally:
-            db.close()
+            if self._kept is None:
+                db.close()
+
+    def close(self) -> None:
+        if self._kept is not None:
+            self._kept.close()
+            self._kept = None
 
     def _act(self, kind: str, actor: str, request_id: str | None, lot_id: str | None,
              request: dict, body: Callable[[_Tx], dict | None]) -> None:

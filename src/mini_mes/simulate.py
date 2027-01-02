@@ -6,6 +6,7 @@ MES, so nothing that reads the MES can see the answers.
 
 import heapq
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import count
@@ -69,12 +70,19 @@ def default_faults(lots: int) -> list[Fault]:
 
 class Simulator:
     def __init__(self, path: str | Path, lots: int = 400, seed: int = 0,
-                 faults: list[Fault] | None = None):
+                 faults: list[Fault] | None = None,
+                 monitor: Callable[[MES], Callable[[], list[dict]]] | None = None,
+                 monitor_every: float = 1.0):
+        """`monitor` gets the MES and returns a function that may place holds, such as
+        `LotWatchLink.sync`. It is called every `monitor_every` simulated hours, or right after
+        each track-out if that is 0. What it returns is collected in `placed`."""
         self.n, self.rng = lots, random.Random(seed)
         self.faults = default_faults(lots) if faults is None else faults
         self.now = START
         self.mes = MES(path, clock=lambda: self.now, durable=False)
         self.truth: list[dict] = []
+        self.placed: list[dict] = []
+        self._monitor, self._monitor_every = monitor and monitor(self.mes), monitor_every
         self._heap: list[tuple] = []
         self._order = count()  # ties are handled first come, first served
         self._queue: dict[str, list[str]] = {op: [] for op in MACHINES}
@@ -90,6 +98,8 @@ class Simulator:
         self._set_up()
         for i in range(self.n):
             self._at(i * RELEASE_EVERY, self._release_lot, i)
+        if self._monitor and self._monitor_every:
+            self._at(self._monitor_every, self._run_monitor)
         while self._heap and (end is None or self._heap[0][0] <= end):
             self.now, _, action, args = heapq.heappop(self._heap)
             action(*args)
@@ -129,12 +139,17 @@ class Simulator:
         self._queue["MOLD"].append(lot_id)
 
     def _dispatch(self) -> None:
-        """Give each idle machine the longest-waiting lot. Idle machines are picked at random."""
+        """Give each idle machine the longest-waiting lot that is not on hold.
+
+        Idle machines are picked at random.
+        """
+        held = {h["lot_id"] for h in self.mes.open_holds()}
         for op, waiting in self._queue.items():
             idle = [m for m in MACHINES[op] if m in self._idle]
             self.rng.shuffle(idle)
-            for machine in idle[:len(waiting)]:
-                lot_id = waiting.pop(0)
+            ready = [lot_id for lot_id in waiting if lot_id not in held]
+            for machine, lot_id in zip(idle, ready, strict=False):
+                waiting.remove(lot_id)
                 number = int(lot_id[1:])
                 material = [f"R{number // LOTS_PER_MATERIAL:03d}"] if op == "MOLD" else []
                 self.mes.track_in(lot_id, machine, material, actor=machine)
@@ -164,22 +179,47 @@ class Simulator:
         self.truth += [{"lot_id": lot_id, "operation": op, "pass_no": done["pass_no"],
                         "fault_id": f.fault_id, "cause": f.cause, "target": f.target}
                        for f in active]
-        if lot["open_holds"]:
-            self._at(REVIEW_AFTER, self._review, lot_id, op, done["pass_no"])
-        else:
-            self._enqueue(lot)
+        self._enqueue(lot)
+        if any(h["source"] == "spec" and h["released_at"] is None
+               for h in self.mes.holds(lot_id)):
+            self._at(REVIEW_AFTER, self._review_spec, lot_id, op, done["pass_no"])
+        if self._monitor and not self._monitor_every:
+            self._check_alerts()
 
-    def _review(self, lot_id: str, op: str, pass_no: int) -> None:
-        """Stands in for the person who reviews holds: recoat once, otherwise scrap."""
+    def _run_monitor(self) -> None:
+        self._check_alerts()
+        if self._heap:  # anything still to happen
+            self._at(self._monitor_every, self._run_monitor)
+
+    def _check_alerts(self) -> None:
+        new = self._monitor()
+        self.placed += new
+        for lot_id in {h["lot_id"]: None for h in new}:
+            self._at(REVIEW_AFTER, self._review_alert, lot_id)
+
+    # The two reviews stand in for the person who decides about holds.
+
+    def _review_alert(self, lot_id: str) -> None:
+        """An alert on a lot inside its specs: inspect it and let it go on."""
+        for h in self.mes.holds(lot_id):
+            if h["source"] == "lotwatch" and h["released_at"] is None:
+                self.mes.release_hold(h["hold_id"], "CONTINUE", "inspected, within spec",
+                                      actor="sim-reviewer")
+
+    def _review_spec(self, lot_id: str, op: str, pass_no: int) -> None:
+        """Out of spec: recoat once, otherwise scrap."""
         by = {"actor": "sim-reviewer"}
-        for hold_id in self.mes.lot(lot_id)["open_holds"]:
-            if op == "COAT" and pass_no == 1:
-                self.mes.release_hold(hold_id, "REWORK", "strip and recoat",
-                                      rework_seq=list(MACHINES).index(op) + 1, **by)
-            else:
-                self.mes.release_hold(hold_id, "SCRAP", "out of spec, cannot be reworked", **by)
-                break  # scrapping closes the other holds
-        self._enqueue(self.mes.lot(lot_id))
+        hold_id = next(h["hold_id"] for h in self.mes.holds(lot_id)
+                       if h["source"] == "spec" and h["released_at"] is None)
+        for waiting in self._queue.values():
+            if lot_id in waiting:
+                waiting.remove(lot_id)
+        if op == "COAT" and pass_no == 1:
+            lot = self.mes.release_hold(hold_id, "REWORK", "strip and recoat",
+                                        rework_seq=list(MACHINES).index(op) + 1, **by)
+        else:
+            lot = self.mes.release_hold(hold_id, "SCRAP", "out of spec, cannot be reworked", **by)
+        self._enqueue(lot)
 
     def _enqueue(self, lot: dict) -> None:
         if lot["status"] == "QUEUED":

@@ -3,22 +3,54 @@
 A small, lot-based manufacturing execution system (MES) that closes the quality loop: a process
 alert puts the affected lots on hold, and a person decides what happens to them.
 
-**Status: early development.** The lot state machine, REST API, simulator and web page work. There is
-no LotWatch link yet, so today only out-of-spec values and people place holds. See the plan in
+```mermaid
+flowchart LR
+  M[Machines, simulated] -->|track-in, values, track-out| MES[mini-mes]
+  MES -->|finished passes| LW[LotWatch: SPC]
+  LW -->|alert: hold the lot, suggest a cause| MES
+  P[Person] -->|continue, rework or scrap| MES
+```
+
+**Status: early development.** The lot state machine, REST API, simulator, web page and the link to
+[LotWatch](https://github.com/Fisherfu/LotWatch) work. Design and limits are in
 [docs/DESIGN.md](docs/DESIGN.md).
 
 All data in this project is synthetic. There are no logins, so it is not fit to run a real line.
 
+## Results
+
+Three faults with known causes are injected into a simulated line. Each shifts a measurement by 4
+normal spreads, while the spec limits are 6 away, so most faulty lots still pass the spec check.
+
+![The shifted measurement for every lot, by fault](docs/images/faults.png)
+
+One run of 400 lots. Before about lot 120 LotWatch has too little history and stays silent.
+
+![Share of faulty passes held, and how many in time](docs/images/results.png)
+
+Over 30 runs, with LotWatch checking after each track-out:
+
+- It held 99.9% of faulty passes (2,031 of 2,033). The spec check alone held 3.6%.
+- It also held 1.3% of good passes (296 of 23,111), and 2.4% of the lots that had no fault at all
+  were held at least once.
+- **When it checks matters.** With hourly checks it found as many faulty lots, but only 13% were
+  held before their next step began.
+
+**The benchmark is easy**: the faults are large, do not overlap and also raise the defect rate.
+Expect less on real data. Full reports are in [docs/results](docs/results); repeat them with
+`mini-mes evaluate` and `mini-mes evaluate --every 1`.
+
 ## Try it
 
 ```bash
-pip install -e .
-mini-mes simulate --hours 200    # a fictional line, stopped with lots in progress
-mini-mes serve                   # http://127.0.0.1:8010, interactive API docs at /docs
+pip install -e ".[lotwatch]"
+mini-mes simulate --hours 200 --lotwatch    # a fictional line, stopped with lots in progress
+mini-mes serve                              # http://127.0.0.1:8010, interactive API docs at /docs
 ```
 
 The web page shows work in progress, open holds and the history of each lot. People place and
-release holds there. Leave out `--hours` to run all 400 lots to the end.
+release holds there. Leave out `--hours` to run all 400 lots to the end, and `--lotwatch` to run
+without LotWatch. To watch a live database, run `mini-mes monitor --every 1` beside the server.
 
 ## Use it as a library
 
