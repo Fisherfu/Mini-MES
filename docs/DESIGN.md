@@ -74,6 +74,15 @@ Rules that follow:
 - **SQLite first.** Writes are serialised, which is enough for a simulator and one site. A move to
   PostgreSQL would need the triggers rewritten.
 
+## Simulator
+
+A fictional moulding line (MOLD, COAT, TEST) runs on a simulated clock, with queues, machine choice,
+material changes and a stand-in reviewer who recoats a held lot once and otherwise scraps it. It
+calls the same `MES` class as the API. Three faults with known causes are injected: one machine,
+one material lot, one process parameter. Most affected lots stay inside the engineering specs, so
+spec holds alone miss them. The list of affected passes is written to a separate `.truth.json`
+file and never to the database.
+
 ## LotWatch link
 
 LotWatch reads `LineData`: one row per lot, with **one** machine, **one** material lot and one
@@ -107,7 +116,7 @@ The number of unnecessary holds will be measured on simulated faults and reporte
 ## Plan
 
 1. Schema, state machine and tests, including the forbidden actions. **Done.**
-2. REST API and simulator.
+2. REST API and simulator. **Done.**
 3. Web page: work in progress, lot history, holds.
 4. LotWatch adapter and hold policy, then measure faulty lots held, good lots held, and delay.
 

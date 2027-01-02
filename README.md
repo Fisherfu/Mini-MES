@@ -3,12 +3,21 @@
 A small, lot-based manufacturing execution system (MES) that closes the quality loop: a process
 alert puts the affected lots on hold, and a person decides what happens to them.
 
-**Status: early development.** The lot state machine works as a Python library. There is no REST
-API, simulator, web page or LotWatch link yet; see the plan in [docs/DESIGN.md](docs/DESIGN.md).
+**Status: early development.** The lot state machine, REST API and simulator work. There is no web
+page or LotWatch link yet, so today only out-of-spec values and people place holds. See the plan in
+[docs/DESIGN.md](docs/DESIGN.md).
 
 All data in this project is synthetic. There are no logins, so it is not fit to run a real line.
 
-## Example
+## Try it
+
+```bash
+pip install -e .
+mini-mes simulate    # runs 400 lots through a fictional line into var/demo.sqlite
+mini-mes serve       # REST API on http://127.0.0.1:8010, interactive docs at /docs
+```
+
+## Use it as a library
 
 ```python
 from mini_mes import MES, Item, Step

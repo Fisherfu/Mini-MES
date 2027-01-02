@@ -75,9 +75,13 @@ def _utc_now() -> datetime:
 
 
 class MES:
-    def __init__(self, path: str | Path, clock: Callable[[], datetime] = _utc_now):
-        """`clock` must return timezone-aware times. The simulator passes its own."""
-        self.path, self.clock = Path(path), clock
+    def __init__(self, path: str | Path, clock: Callable[[], datetime] = _utc_now,
+                 durable: bool = True):
+        """`clock` must return timezone-aware times. The simulator passes its own.
+
+        `durable=False` is much faster but can lose data in a power cut: simulated data only.
+        """
+        self.path, self.clock, self.durable = Path(path), clock, durable
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='lot'").fetchone():
@@ -88,6 +92,9 @@ class MES:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
+        if not self.durable:
+            db.execute("PRAGMA synchronous = OFF")
+            db.execute("PRAGMA journal_mode = MEMORY")
         try:
             yield db
         finally:
@@ -418,6 +425,30 @@ class MES:
             raise NotFound(f"lot not found: {lot_id}")
         return {**rows[0], "open_holds": [h["hold_id"] for h in self.holds(lot_id)
                                           if h["released_at"] is None]}
+
+    def lots(self, status: str | None = None) -> list[dict]:
+        """Every lot with the operation it is at and its number of open holds."""
+        return self._rows(
+            "SELECT l.*, r.product_id, s.operation, (SELECT COUNT(*) FROM hold h"
+            "   WHERE h.lot_id = l.lot_id AND h.released_at IS NULL) AS open_holds"
+            " FROM lot l JOIN route r USING (route_id)"
+            " JOIN route_step s ON s.route_id = l.route_id AND s.seq = l.seq"
+            " WHERE ? IS NULL OR l.status = ? ORDER BY l.lot_id", status, status)
+
+    def machines(self) -> list[dict]:
+        """Every machine with the lot it is running, if any."""
+        return self._rows(
+            "SELECT m.machine_id, m.status, s.lot_id FROM machine m LEFT JOIN lot_step s"
+            " ON s.machine_id = m.machine_id AND s.ended_at IS NULL ORDER BY m.machine_id")
+
+    def open_holds(self) -> list[dict]:
+        return self._rows("SELECT * FROM hold WHERE released_at IS NULL ORDER BY hold_id")
+
+    def material_lot(self, material_lot_id: str) -> dict:
+        rows = self._rows("SELECT * FROM material_lot WHERE material_lot_id=?", material_lot_id)
+        if not rows:
+            raise NotFound(f"material lot not found: {material_lot_id}")
+        return rows[0]
 
     def holds(self, lot_id: str) -> list[dict]:
         return self._rows("SELECT * FROM hold WHERE lot_id=? ORDER BY hold_id", lot_id)

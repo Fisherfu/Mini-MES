@@ -10,3 +10,4 @@ var/
 *.sqlite*
 *.csv
 *.xlsx
+*.truth.json
